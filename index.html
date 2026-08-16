@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+
+<title>Nurislam — Hand Controlled Universe</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+html,body{
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#000;
+    font-family:Arial,sans-serif;
+}
+
+body{
+    touch-action:none;
+}
+
+#universe{
+    position:fixed;
+    inset:0;
+    width:100%;
+    height:100%;
+    display:block;
+}
+
+#camera{
+    position:fixed;
+    width:1px;
+    height:1px;
+    opacity:0;
+    pointer-events:none;
+    z-index:-10;
+}
+
+#loading{
+    position:fixed;
+    inset:0;
+    z-index:20;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    background:#000;
+    color:white;
+    text-align:center;
+    transition:opacity .8s ease;
+}
+
+#loading h1{
+    font-size:28px;
+    letter-spacing:5px;
+    margin-bottom:12px;
+    text-shadow:0 0 20px #fff;
+}
+
+#loading p{
+    font-size:14px;
+    opacity:.7;
+}
+
+#info{
+    position:fixed;
+    top:14px;
+    left:50%;
+    transform:translateX(-50%);
+    z-index:10;
+    color:rgba(255,255,255,.75);
+    font-size:11px;
+    letter-spacing:2px;
+    text-align:center;
+    pointer-events:none;
+    text-transform:uppercase;
+}
+
+#permission{
+    position:fixed;
+    inset:0;
+    z-index:30;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    background:rgba(0,0,0,.94);
+    color:#fff;
+    text-align:center;
+    padding:25px;
+}
+
+#permission button{
+    margin-top:18px;
+    border:1px solid #fff;
+    background:#fff;
+    color:#000;
+    border-radius:30px;
+    padding:13px 25px;
+    font-size:15px;
+}
+
+@media (orientation:portrait){
+    #rotate{
+        position:fixed;
+        inset:0;
+        z-index:50;
+        background:#000;
+        color:white;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        flex-direction:column;
+        text-align:center;
+        padding:30px;
+    }
+
+    #rotate .phone{
+        width:55px;
+        height:90px;
+        border:3px solid white;
+        border-radius:10px;
+        margin-bottom:20px;
+        animation:turn 1.5s infinite ease-in-out;
+    }
+
+    #rotate h2{
+        font-size:20px;
+        margin-bottom:8px;
+    }
+
+    #rotate p{
+        opacity:.65;
+        font-size:13px;
+    }
+}
+
+@media (orientation:landscape){
+    #rotate{
+        display:none;
+    }
+}
+
+@keyframes turn{
+    0%,100%{transform:rotate(0deg)}
+    50%{transform:rotate(90deg)}
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="universe"></canvas>
+
+<video id="camera"
+       autoplay
+       muted
+       playsinline></video>
+
+<div id="info">
+    MOVE HAND • PINCH TO ZOOM • HOVER NAME
+</div>
+
+<div id="loading">
+    <h1>NURISLAM</h1>
+    <p>Initializing Hand Controlled Universe...</p>
+</div>
+
+<div id="permission">
+    <h2>Camera Permission Needed</h2>
+    <p style="margin-top:10px;opacity:.7">
+        Allow camera access to control the universe with your hand.
+    </p>
+    <button id="startButton">START CAMERA</button>
+</div>
+
+<div id="rotate">
+    <div class="phone"></div>
+    <h2>Rotate Your Phone</h2>
+    <p>Landscape mode is required for the universe.</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<script>
+"use strict";
+
+/* =========================
+   THREE.JS UNIVERSE
+========================= */
+
+const canvas = document.getElementById("universe");
+
+const scene = new THREE.Scene();
+
+scene.fog = new THREE.FogExp2(0x000000,0.00065);
+
+const camera3D = new THREE.PerspectiveCamera(
+    65,
+    window.innerWidth/window.innerHeight,
+    0.1,
+    5000
+);
+
+camera3D.position.z = 850;
+
+const renderer = new THREE.WebGLRenderer({
+    canvas:canvas,
+    antialias:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.setSize(window.innerWidth,window.innerHeight);
+
+renderer.setClearColor(0x000000,1);
+
+
+/* =========================
+   STAR UNIVERSE
+========================= */
+
+const starCount = 9000;
+
+const positions = new Float32Array(starCount * 3);
+const sizes = new Float32Array(starCount);
+
+for(let i=0;i<starCount;i++){
+
+    const i3=i*3;
+
+    const radius =
+        120 +
+        Math.pow(Math.random(),0.45) * 1900;
+
+    const theta=Math.random()*Math.PI*2;
+    const phi=Math.acos(
+        (Math.random()*2)-1
+    );
+
+    positions[i3] =
+        radius*Math.sin(phi)*Math.cos(theta);
+
+    positions[i3+1] =
+        radius*Math.sin(phi)*Math.sin(theta);
+
+    positions[i3+2] =
+        radius*Math.cos(phi);
+
+    sizes[i]=
+        Math.random()*3.5+0.7;
+}
+
+const starGeometry =
+    new THREE.BufferGeometry();
+
+starGeometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(positions,3)
+);
+
+starGeometry.setAttribute(
+    "size",
+    new THREE.BufferAttribute(sizes,1)
+);
+
+const starMaterial =
+    new THREE.PointsMaterial({
+        color:0xffffff,
+        size:2,
+        transparent:true,
+        opacity:.9,
+        depthWrite:false,
+        blending:THREE.AdditiveBlending
+    });
+
+const stars =
+    new THREE.Points(
+        starGeometry,
+        starMaterial
+    );
+
+scene.add(stars);
+
+
+/* =========================
+   GALAXY PARTICLES
+========================= */
+
+const galaxyCount=5000;
+
+const galaxyPositions=
+    new Float32Array(galaxyCount*3);
+
+for(let i=0;i<galaxyCount;i++){
+
+    const i3=i*3;
+
+    const r=Math.random()*650;
+
+    const angle=
+        r*.018 +
+        Math.random()*.5;
+
+    galaxyPositions[i3]=
+        Math.cos(angle)*r;
+
+    galaxyPositions[i3+1]=
+        (Math.random()-.5)*35;
+
+    galaxyPositions[i3+2]=
+        Math.sin(angle)*r;
+}
+
+const galaxyGeometry=
+    new THREE.BufferGeometry();
+
+galaxyGeometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(
+        galaxyPositions,3
+    )
+);
+
+const galaxyMaterial=
+    new THREE.PointsMaterial({
+        color:0x72b8ff,
+        size:2.4,
+        transparent:true,
+        opacity:.7,
+        blending:THREE.AdditiveBlending,
+        depthWrite:false
+    });
+
+const galaxy=
+    new THREE.Points(
+        galaxyGeometry,
+        galaxyMaterial
+    );
+
+scene.add(galaxy);
+
+
+/* =========================
+   NURISLAM 3D TEXT
+========================= */
+
+const nameGroup=new THREE.Group();
+
+const nameCanvas=
+    document.createElement("canvas");
+
+nameCanvas.width=1400;
+nameCanvas.height=350;
+
+const ctx=nameCanvas.getContext("2d");
+
+ctx.clearRect(
+    0,0,
+    nameCanvas.width,
+    nameCanvas.height
+);
+
+ctx.textAlign="center";
+ctx.textBaseline="middle";
+
+ctx.shadowColor="#66ccff";
+ctx.shadowBlur=35;
+
+ctx.fillStyle="#ffffff";
+
+ctx.font=
+    "bold 190px Arial";
+
+ctx.fillText(
+    "NURISLAM",
+    nameCanvas.width/2,
+    nameCanvas.height/2
+);
+
+const nameTexture=
+    new THREE.CanvasTexture(
+        nameCanvas
+    );
+
+nameTexture.needsUpdate=true;
+
+const nameMaterial=
+    new THREE.SpriteMaterial({
+        map:nameTexture,
+        transparent:true,
+        depthTest:false
+    });
+
+const nameSprite=
+    new THREE.Sprite(nameMaterial);
+
+nameSprite.scale.set(520,130,1);
+
+nameGroup.add(nameSprite);
+
+nameGroup.position.set(
+    0,0,-20
+);
+
+scene.add(nameGroup);
+
+
+/* =========================
+   HAND CONTROL VARIABLES
+========================= */
+
+let handDetected=false;
+
+let targetRotX=0;
+let targetRotY=0;
+
+let currentRotX=0;
+let currentRotY=0;
+
+let targetZoom=850;
+let currentZoom=850;
+
+let previousPinch=null;
+
+let handX=.5;
+let handY=.5;
+
+let nameHover=false;
+
+let lastHandTime=0;
+
+
+/* =========================
+   HAND TRACKING
+========================= */
+
+const video=
+    document.getElementById("camera");
+
+const hands=
+    new Hands({
+        locateFile:(file)=>{
+            return "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"
+                 + file;
+        }
+    });
+
+hands.setOptions({
+    maxNumHands:1,
+    modelComplexity:1,
+    minDetectionConfidence:.65,
+    minTrackingConfidence:.65
+});
+
+
+hands.onResults((results)=>{
+
+    const now=performance.now();
+    lastHandTime=now;
+
+    if(!results.multiHandLandmarks ||
+       results.multiHandLandmarks.length===0){
+
+        handDetected=false;
+        nameHover=false;
+        previousPinch=null;
+        return;
+    }
+
+    handDetected=true;
+
+    const lm=
+        results.multiHandLandmarks[0];
+
+    /*
+       INDEX FINGER:
+       landmark 8
+    */
+
+    const index=lm[8];
+
+    /*
+       Thumb:
+       landmark 4
+    */
+
+    const thumb=lm[4];
+
+    handX=index.x;
+    handY=index.y;
+
+    /*
+       Hand movement controls universe rotation.
+    */
+
+    const movementX=
+        (index.x-.5)*2;
+
+    const movementY=
+        (index.y-.5)*2;
+
+    targetRotY=
+        movementX*2.5;
+
+    targetRotX=
+        movementY*2.0;
+
+
+    /* =====================
+       PINCH ZOOM
+    ===================== */
+
+    const dx=
+        index.x-thumb.x;
+
+    const dy=
+        index.y-thumb.y;
+
+    const pinchDistance=
+        Math.sqrt(dx*dx+dy*dy);
+
+    if(previousPinch!==null){
+
+        const difference=
+            pinchDistance-previousPinch;
+
+        /*
+          Fingers closer = zoom out
+          Fingers farther = zoom in
+        */
+
+        targetZoom -= difference*2600;
+
+        targetZoom=
+            THREE.MathUtils.clamp(
+                targetZoom,
+                300,
+                1800
+            );
+    }
+
+    previousPinch=pinchDistance;
+
+
+    /* =====================
+       HOVER NURISLAM
+    ===================== */
+
+    const centerDistance=
+        Math.sqrt(
+            Math.pow(index.x-.5,2)+
+            Math.pow(index.y-.5,2)
+        );
+
+    nameHover=
+        centerDistance<.20;
+});
+
+
+/* =========================
+   START CAMERA
+========================= */
+
+let mpCamera=null;
+
+async function startCamera(){
+
+    try{
+
+        const stream=
+            await navigator.mediaDevices.getUserMedia({
+                video:{
+                    facingMode:"user",
+                    width:{
+                        ideal:1280
+                    },
+                    height:{
+                        ideal:720
+                    }
+                },
+                audio:false
+            });
+
+        video.srcObject=stream;
+
+        await video.play();
+
+        mpCamera=
+            new Camera(video,{
+                onFrame:async()=>{
+                    await hands.send({
+                        image:video
+                    });
+                },
+                width:1280,
+                height:720
+            });
+
+        mpCamera.start();
+
+        document.getElementById("permission")
+            .style.display="none";
+
+        document.getElementById("loading")
+            .style.opacity="0";
+
+        setTimeout(()=>{
+            document.getElementById("loading")
+                .style.display="none";
+        },800);
+
+    }catch(error){
+
+        console.error(error);
+
+        document.getElementById("loading")
+            .style.display="none";
+
+        document.getElementById("permission")
+            .style.display="flex";
+    }
+}
+
+
+document
+.getElementById("startButton")
+.addEventListener(
+    "click",
+    startCamera
+);
+
+
+/* =========================
+   TOUCH FALLBACK
+========================= */
+
+let touchStartX=0;
+let touchStartY=0;
+
+canvas.addEventListener(
+    "touchstart",
+    e=>{
+
+        if(e.touches.length===1){
+
+            touchStartX=
+                e.touches[0].clientX;
+
+            touchStartY=
+                e.touches[0].clientY;
+        }
+
+    },
+    {passive:true}
+);
+
+canvas.addEventListener(
+    "touchmove",
+    e=>{
+
+        if(e.touches.length===1){
+
+            const dx=
+                e.touches[0].clientX-
+                touchStartX;
+
+            const dy=
+                e.touches[0].clientY-
+                touchStartY;
+
+            targetRotY += dx*.006;
+            targetRotX += dy*.006;
+
+            touchStartX=
+                e.touches[0].clientX;
+
+            touchStartY=
+                e.touches[0].clientY;
+        }
+
+    },
+    {passive:true}
+);
+
+
+/* =========================
+   PINCH TOUCH ZOOM
+========================= */
+
+let lastTouchDistance=null;
+
+canvas.addEventListener(
+    "touchmove",
+    e=>{
+
+        if(e.touches.length===2){
+
+            const a=e.touches[0];
+            const b=e.touches[1];
+
+            const dx=a.clientX-b.clientX;
+            const dy=a.clientY-b.clientY;
+
+            const distance=
+                Math.sqrt(dx*dx+dy*dy);
+
+            if(lastTouchDistance!==null){
+
+                targetZoom -=
+                    (distance-lastTouchDistance)*2.5;
+
+                targetZoom=
+                    THREE.MathUtils.clamp(
+                        targetZoom,
+                        300,
+                        1800
+                    );
+            }
+
+            lastTouchDistance=distance;
+        }
+    },
+    {passive:true}
+);
+
+canvas.addEventListener(
+    "touchend",
+    ()=>{
+        lastTouchDistance=null;
+    },
+    {passive:true}
+);
+
+
+/* =========================
+   ANIMATION
+========================= */
+
+const clock=new THREE.Clock();
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const elapsed=
+        clock.getElapsedTime();
+
+
+    /*
+       Smooth hand rotation
+    */
+
+    currentRotX +=
+        (targetRotX-currentRotX)*.08;
+
+    currentRotY +=
+        (targetRotY-currentRotY)*.08;
+
+
+    /*
+       Smooth zoom
+    */
+
+    currentZoom +=
+        (targetZoom-currentZoom)*.08;
+
+    camera3D.position.z=
+        currentZoom;
+
+
+    /*
+       Universe rotation
+    */
+
+    stars.rotation.x=
+        currentRotX*.45;
+
+    stars.rotation.y=
+        currentRotY*.45 +
+        elapsed*.008;
+
+    galaxy.rotation.x=
+        currentRotX*.75;
+
+    galaxy.rotation.y=
+        currentRotY*.75 +
+        elapsed*.012;
+
+
+    /*
+       NURISLAM movement.
+       When hand hovers near center,
+       the name rotates continuously.
+    */
+
+    if(nameHover){
+
+        nameGroup.rotation.y += .035;
+        nameGroup.rotation.x += .012;
+
+        nameSprite.material.opacity=.95;
+
+        nameSprite.scale.lerp(
+            new THREE.Vector3(
+                600,150,1
+            ),
+            .08
+        );
+
+    }else{
+
+        nameGroup.rotation.y +=
+            (currentRotY*.3-
+             nameGroup.rotation.y)*.04;
+
+        nameGroup.rotation.x +=
+            (currentRotX*.3-
+             nameGroup.rotation.x)*.04;
+
+        nameSprite.material.opacity=.75;
+
+        nameSprite.scale.lerp(
+            new THREE.Vector3(
+                520,130,1
+            ),
+            .08
+        );
+    }
+
+
+    /*
+       Small floating effect
+    */
+
+    nameGroup.position.y=
+        Math.sin(elapsed*1.5)*12;
+
+
+    /*
+       Camera slightly follows hand
+    */
+
+    camera3D.rotation.x=
+        currentRotX*.08;
+
+    camera3D.rotation.y=
+        currentRotY*.08;
+
+
+    renderer.render(
+        scene,
+        camera3D
+    );
+}
+
+animate();
+
+
+/* =========================
+   RESIZE
+========================= */
+
+window.addEventListener(
+    "resize",
+    ()=>{
+
+        camera3D.aspect=
+            window.innerWidth/
+            window.innerHeight;
+
+        camera3D.updateProjectionMatrix();
+
+        renderer.setSize(
+            window.innerWidth,
+            window.innerHeight
+        );
+
+        renderer.setPixelRatio(
+            Math.min(
+                window.devicePixelRatio,
+                2
+            )
+        );
+    }
+);
+
+
+/* =========================
+   START
+========================= */
+
+if(
+    location.protocol==="https:" ||
+    location.hostname==="localhost" ||
+    location.hostname==="127.0.0.1"
+){
+
+    setTimeout(
+        startCamera,
+        900
+    );
+
+}else{
+
+    document.getElementById("loading")
+        .style.display="none";
+
+    document.getElementById("permission")
+        .style.display="flex";
+}
+</script>
+
+</body>
+  </html>
